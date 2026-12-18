@@ -26,8 +26,9 @@ float4 animation : register(c14); // billow and wisp speeds, inverse bloom, frin
 float scene_z(float2 uv)
 {
     float d = tex2Dlod(scene_depth, float4(uv * depth_uv.xy + depth_uv.zw, 0, 0)).r;
-    // CoD4 marks the first-person weapon with negative view depth.
-    return d == 0 ? 65536 : max(0, d);
+    // Negative depths are the viewmodel. Preserve the sign for reconstruction
+    // and use the magnitude to stop the smoke at the gun or hands.
+    return d == 0 ? 65536 : d;
 }
 
 float density_at(float3 p, float footprint, out float2 drift)
@@ -151,13 +152,16 @@ float4 march(float2 uv, bool reduced, out float depth)
     // a wall changes dt, jitter and density LOD for all smoke in front of it,
     // imprinting its silhouette into the cloud's colour even at full opacity.
     float volume_span = max(0, end - start);
-    end = min(end, depth / max(dot(ray, forward.xyz), .001));
+    bool weapon = depth < 0;
+    end = min(end, abs(depth) / max(dot(ray, forward.xyz), .001));
     if (end <= start) return 0;
-    float dt = max(settings.z, volume_span / 127);
+    // A world-space jitter step can skip the entire short eye-to-weapon ray.
+    // Integrate that interval at stable midpoints instead.
+    float dt = weapon ? (end - start) * .25 : max(settings.z, volume_span / 127);
     float2 pixel = floor(uv / (reduced ? half_info.xy : float2(eye.w, forward.w)));
     float jitter = frac(52.9829189 * frac(dot(pixel, float2(.06711056, .00583715))));
     // Anchor the sampling phase in world space when the eye moves along a ray.
-    float distance = start + dt * frac(jitter - (start + dot(eye.xyz, ray)) / dt);
+    float distance = start + dt * (weapon ? .5 : frac(jitter - (start + dot(eye.xyz, ray)) / dt));
     float cosine = dot(ray, sun.xyz);
     float phase = .99 / pow(1.01 - .2 * cosine, 1.5);
     float transmission = 1;
@@ -172,7 +176,9 @@ float4 march(float2 uv, bool reduced, out float depth)
         float density = density_at(p, max(dt * .5, distance * pixel_cone), drift);
         if (density > 0)
         {
-            float opacity = 1 - exp(-density * settings.y * min(dt, end - distance));
+            // Each weapon midpoint represents a full quarter of the interval.
+            float step_length = weapon ? dt : min(dt, end - distance);
+            float opacity = 1 - exp(-density * settings.y * step_length);
             opacity = min(opacity, max(0, 1 - opaque_transmission / transmission));
             float height = saturate((p.z - anchor.z) / max(1, anchor.w - anchor.z));
             // RGB is local irradiance. Alpha is transmission from the sun through the cloud.
@@ -225,7 +231,7 @@ float4 composite(float2 uv : TEXCOORD0) : COLOR0
     float3 back = lerp(box_min.xyz, box_max.xyz, step(0, forward.xyz));
     float far_depth = dot(back - eye.xyz, forward.xyz);
     float depth = min(scene_z(uv), far_depth);
-    float tolerance = max(3, abs(depth) * .01);
+    float tolerance = depth < 0 ? .5 : max(3, depth * .01);
     float4 colour = 0;
     [unroll] for (int i = 0; i < 4; ++i)
     {
@@ -236,7 +242,8 @@ float4 composite(float2 uv : TEXCOORD0) : COLOR0
         float difference = abs(tap_depth - depth);
         // Reuse fully covered taps for any more distant surface. Keep rejecting
         // nearer foreground geometry, including railings and narrow cutouts.
-        if (sample_colour.a >= 1 && depth >= tap_depth) difference = 0;
+        if (sample_colour.a >= 1 && tap_depth > 0 && depth >= tap_depth) difference = 0;
+        if ((tap_depth < 0) != (depth < 0)) difference = tolerance + 1;
         float weight = weights[i] * float(difference <= tolerance);
         accepted += weight;
         colour += sample_colour * weight;
@@ -252,7 +259,7 @@ float4 particle_depth(float2 uv : TEXCOORD0, out float zbuffer : DEPTH) : COLOR0
 {
     float4 colour = tex2D(half_colour, uv);
     float z = tex2D(half_depth, uv).r;
-    clip(min(colour.a - .999, scene_z(uv) - z - .01));
+    clip(min(z, min(colour.a - .999, scene_z(uv) - z - .01)));
     zbuffer = saturate(projection.x + projection.y / max(z, .001));
     return 0;
 }

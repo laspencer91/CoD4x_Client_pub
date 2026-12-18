@@ -3,16 +3,20 @@ sampler3D noise_volume : register(s0);
 sampler2D scene_depth : register(s1);
 sampler2D half_colour : register(s2);
 sampler2D half_depth : register(s3);
+sampler3D density_volume : register(s4);
+sampler3D light_volume : register(s5);
+float4 sun : register(c15); // to light, shadow strength
+float4 projection : register(c16); // device Z scale and bias
 float4 eye : register(c0);
 float4 forward : register(c1);
 float4 right : register(c2);
 float4 up : register(c3);
 float4 field_min : register(c4);
 float4 field_extent : register(c5);
-float4 settings : register(c6); // game seconds, extinction, step size, fade
+float4 settings : register(c6); // game seconds, extinction, step size, unused
 float4 anchor : register(c7); // grenade xyz, top
 float4 shape : register(c8); // billow scale and strength, softness, vertical span
-float4 detail : register(c9); // fine scale and strength, rise speed, bloom
+float4 detail : register(c9); // fine scale and strength, rise speed, density scale
 float4 look : register(c10); // brightness, ground shading, variation, scale
 float4 depth_uv : register(c11);
 float4 half_info : register(c12);
@@ -32,6 +36,9 @@ float density_at(float3 p, float footprint, out float2 drift)
     float3 uvw = (p - field_min.xyz) / field_extent.xyz;
     float z = (p.z - cloud.z) / (cloud.w - cloud.z);
     drift = 0;
+    float near_density = tex3Dlod(density_volume, float4(uvw, 2.5)).r;
+    if (near_density <= 0) return 0;
+    float gate = saturate(near_density * detail.w * 4);
     float3 local = p - cloud.xyz;
     float billow_time = settings.x * animation.x, wisp_time = settings.x * animation.y;
     float s, c; sincos(billow_time * .1, s, c);
@@ -57,12 +64,7 @@ float density_at(float3 p, float footprint, out float2 drift)
     float3 warp = clamp(n.gba - .5, -.4, .4) * float3(.035, .035, .051) * shape.y;
     warp.z *= saturate(abs(z) * 4);
 #endif
-    // Evaluate the growing dome directly. The shallow underside follows the grenade.
-    float3 dome = float3((uvw.xy + warp.xy - .5) * 2.5, z + warp.z * shape.w);
-    dome.z *= dome.z < 0 ? 8 : .65 + .35 * dome.z;
-    float r2 = dot(dome, dome);
-    float body = saturate(.5 + (detail.w - r2) * 4);
-    float gate = saturate(.5 + (detail.w - r2) * 2);
+    float body = saturate(tex3Dlod(density_volume, float4(uvw + warp, 1.5)).r * detail.w);
     float base_surface = (body - .5) * 4;
     float softness = clamp(footprint * .12, shape.z, 1.5);
     if (base_surface + (abs(shape.y) + abs(detail.y)) * gate < -softness) return 0;
@@ -91,12 +93,14 @@ float density_at(float3 p, float footprint, out float2 drift)
     // A grazing ray can cross dozens of samples. Thin the whole outer layer
     // so the accumulated opacity builds gradually toward the dense center.
     [branch] if (animation.w > 0) {
-        float inward = 1 - r2 * animation.z + .12 * displacement * gate;
+        float3 dome = float3((uvw.xy + warp.xy - .5) * 2.5, max(0, z + warp.z * shape.w));
+        dome.z *= .65 + .35 * dome.z;
+        float inward = 1 - dot(dome, dome) * animation.z + .12 * displacement * gate;
         float t = saturate(inward / animation.w);
         density *= lerp(1, .018 + .982 * t * t * t, saturate(animation.w * 5));
     }
     // Fade the underside before filtering can bleed smoke below the skirt.
-    return settings.w * density * smoothstep(-.125, -.055, z);
+    return density * smoothstep(-.125, -.055, z);
 }
 
 float3 smoke_colour(float3 p, float height, float2 drift)
@@ -154,6 +158,8 @@ float4 march(float2 uv, bool reduced, out float depth)
     float jitter = frac(52.9829189 * frac(dot(pixel, float2(.06711056, .00583715))));
     // Anchor the sampling phase in world space when the eye moves along a ray.
     float distance = start + dt * frac(jitter - (start + dot(eye.xyz, ray)) / dt);
+    float cosine = dot(ray, sun.xyz);
+    float phase = .99 / pow(1.01 - .2 * cosine, 1.5);
     float transmission = 1;
     float3 colour = 0;
     // Filter by a display pixel at every quality to preserve distant opacity.
@@ -169,7 +175,10 @@ float4 march(float2 uv, bool reduced, out float depth)
             float opacity = 1 - exp(-density * settings.y * min(dt, end - distance));
             opacity = min(opacity, max(0, 1 - opaque_transmission / transmission));
             float height = saturate((p.z - anchor.z) / max(1, anchor.w - anchor.z));
-            colour += transmission * opacity * smoke_colour(p, height, drift);
+            // RGB is local irradiance. Alpha is transmission from the sun through the cloud.
+            float4 light = tex3Dlod(light_volume, float4((p - field_min.xyz) / field_extent.xyz, 0));
+            float3 incident = light.rgb * lerp(1, .5 + .9 * light.a * phase, sun.w);
+            colour += transmission * opacity * smoke_colour(p, height, drift) * incident;
             transmission *= 1 - opacity;
         }
         distance += dt;
@@ -235,4 +244,15 @@ float4 composite(float2 uv : TEXCOORD0) : COLOR0
     // Re-march narrow foreground silhouettes when no matching reduced tap exists.
     [branch] if (accepted < .001) return full(uv);
     return colour / accepted;
+}
+
+// The emissive pass uses scene Z. Only the opaque part of the volume
+// occludes particles. Never stamp a foreground wall or the viewmodel.
+float4 particle_depth(float2 uv : TEXCOORD0, out float zbuffer : DEPTH) : COLOR0
+{
+    float4 colour = tex2D(half_colour, uv);
+    float z = tex2D(half_depth, uv).r;
+    clip(min(colour.a - .999, scene_z(uv) - z - .01));
+    zbuffer = saturate(projection.x + projection.y / max(z, .001));
+    return 0;
 }

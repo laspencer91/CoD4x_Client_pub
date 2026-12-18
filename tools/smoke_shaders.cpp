@@ -14,7 +14,7 @@ int main()
     for (const char *style : {"0", "1"})
     {
         const D3D_SHADER_MACRO macros[] = {{"SMOKE_RISING_WISPS", style}, {nullptr, nullptr}};
-        for (const char *entry : {"full", "reduced_pass", "composite"})
+        for (const char *entry : {"full", "reduced_pass", "composite", "particle_depth"})
         {
             Microsoft::WRL::ComPtr<ID3DBlob> code, error;
             if (FAILED(D3DCompileFromFile(L"src/v_smoke/smoke.hlsl", macros, nullptr, entry, "ps_3_0",

@@ -49,6 +49,10 @@ Use `r_volumetricSmokeQuality half` (default), `quarter` or `full` for local ren
 
 The server can append settings such as `radius=255 height=224 bloom_time=2.5 duration=11.5 fade_time=2` to the v1 line. Times are in seconds. See [policy.hpp](src/v_smoke/policy.hpp) for ranges. The renderer clips against scene depth, but the cloud can extend through walls and does not react to bullets.
 
+Each grenade builds a 32 x 32 x 32 density volume at 64 ticks per second during bloom and fade. The map's existing light grid supplies colour, and a smaller volume caches self-shadowing. Server settings include `thicken=0.5` (seconds), `shadow_strength=0.8` and `lightgrid_strength=0.55` (both range from 0 to 1).
+
+Smoke draws before the emissive pass and writes depth for the opaque core. This lets depth-tested effects draw in front of the cloud while hiding those behind it. The translucent fringe does not progressively dim particles.
+
 When porting to another client, check the stock 1.7 hook sites in [cl_smoke.c](src/cl_smoke.c). If you edit [smoke.hlsl](src/v_smoke/smoke.hlsl), rebuild the embedded shader pack using the commands in [smoke_shaders.cpp](tools/smoke_shaders.cpp).
 
 ## License:

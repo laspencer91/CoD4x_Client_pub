@@ -20,6 +20,8 @@
 /* Stock functions the hooks chain to. */
 #define ADDR_RB_DRAW_SCENE_CALL     0x64AD70
 #define ADDR_RB_DRAW_SCENE          0x64ACD0
+#define ADDR_RB_EMISSIVE_CALL       0x64B372
+#define ADDR_RB_EMISSIVE            0x64AEF0
 #define ADDR_FX_SPAWN               0x4A1150
 #define ADDR_FLOATZ_REQUEST         0x5F9C1E
 #define ADDR_RESET_RELEASE_CALL     0x5F5278
@@ -40,6 +42,7 @@ _Static_assert(sizeof(GfxRenderTarget_t) == 20, "GfxRenderTarget layout");
 
 byte cl_smoke_sceneDepth;
 void VSmoke_Stub_Composite(void);
+void VSmoke_Stub_Particles(void);
 void VSmoke_Stub_FxSpawn(void);
 void VSmoke_Stub_SceneDepth(void);
 void sub_5F3FD0(void);
@@ -84,6 +87,7 @@ static qboolean CL_Smoke_SitesUnchanged(void)
 	static const DWORD calls[][2] =
 	{
 		{ ADDR_RB_DRAW_SCENE_CALL, ADDR_RB_DRAW_SCENE },
+		{ ADDR_RB_EMISSIVE_CALL, ADDR_RB_EMISSIVE },
 		{ ADDR_RESET_RELEASE_CALL, ADDR_RESET_RELEASE },
 	};
 	int i;
@@ -120,6 +124,7 @@ void CL_Smoke_Patch(void)
 		return;
 	}
 	SetCall(ADDR_RB_DRAW_SCENE_CALL, VSmoke_Stub_Composite);
+	SetCall(ADDR_RB_EMISSIVE_CALL, VSmoke_Stub_Particles);
 	SetJump(ADDR_FX_SPAWN, VSmoke_Stub_FxSpawn);
 	SetJump(ADDR_FLOATZ_REQUEST, VSmoke_Stub_SceneDepth);
 	*(byte*)(ADDR_FLOATZ_REQUEST + 5) = NOP;
@@ -260,13 +265,23 @@ void CL_Smoke_DeviceLost(void)
 	if ( smoke.hooked ) Smoke_DeviceLost();
 }
 
-void CL_Smoke_Composite(const vsmokeViewInfo_t *info)
+static void CL_Smoke_Render(const vsmokeViewInfo_t *info, qboolean particles)
 {
 	if ( !cl_smoke_sceneDepth || !info || !r_dx.device ) return;
 	const struct GfxViewParms *parms = &info->viewParms;
 	const float *projection = (const float *)&parms->projectionMatrix;
 	struct GfxImage *depth = gfxCmdBufSourceState.input.codeImages[CODE_IMAGE_FLOATZ];
-	smokeView_t view;
+	smokeView_t view = {0};
+	if ( rgp.world )
+	{
+		const GfxLightGrid *g = &rgp.world->lightGrid;
+		view.grid = (smokeGrid_t){g->rowAxis, g->colAxis, g->rawRowDataSize, g->entryCount, g->colorCount,
+			g->mins, g->maxs, g->rowDataStart, g->rawRowData, (const byte*)g->entries, (const byte*)g->colors};
+		AngleVectors(rgp.world->sunParse.angles, view.sun, NULL, NULL);
+		if ( view.sun[2] < 0 ) VectorScale(view.sun, -1, view.sun);
+	}
+	view.projectionZ[0] = projection[10];
+	view.projectionZ[1] = projection[14];
 	VectorCopy(parms->origin, view.eye);
 	memcpy(view.axis, parms->axis, sizeof(view.axis));
 	view.tanX = 1.f / fabsf(projection[0]);
@@ -277,7 +292,24 @@ void CL_Smoke_Composite(const vsmokeViewInfo_t *info)
 	view.width = info->sceneViewport.width;
 	view.height = info->sceneViewport.height;
 	Smoke_Draw(r_dx.device, gfxRenderTargets[R_RENDERTARGET_SCENE].surface.color,
-		depth ? depth->texture.basemap : NULL, &view);
+		depth ? depth->texture.basemap : NULL,
+		particles ? gfxRenderTargets[R_RENDERTARGET_SCENE].surface.depthStencil : NULL, &view);
+}
+
+// Draw before the emissive pass so foreground particles blend over smoke.
+// Views that skip emissive rendering still composite at the end of the scene.
+static const vsmokeViewInfo_t *smokeDrawnView;
+
+void CL_Smoke_ParticlesBegin(const vsmokeViewInfo_t *info)
+{
+	CL_Smoke_Render(info, qtrue);
+	smokeDrawnView = info;
+}
+
+void CL_Smoke_Composite(const vsmokeViewInfo_t *info)
+{
+	if ( info != smokeDrawnView ) CL_Smoke_Render(info, qfalse);
+	smokeDrawnView = NULL;
 }
 
 int CL_Smoke_FxSpawn(const char *const *effect, int time, const float *origin)

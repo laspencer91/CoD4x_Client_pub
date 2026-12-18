@@ -21,6 +21,7 @@
 %endmacro
 
 SECTION .rodata
+	oRB_Emissive         dd 0x64AEF0
 	oRB_DrawScene        dd 0x64ACD0
 	oFX_SpawnContinue    dd 0x4A1158
 	oFloatZContinue      dd 0x5F9C24
@@ -28,6 +29,7 @@ SECTION .rodata
 SECTION .text
 
 extern CL_Smoke_Composite
+extern CL_Smoke_ParticlesBegin
 extern CL_Smoke_FxSpawn
 extern cl_smoke_sceneDepth
 
@@ -41,6 +43,16 @@ VSmoke_Stub_Composite:
 	add esp, 4
 	SMOKE_RESTORE
 	ret
+
+; call 0x64AEF0 at 0x64B372 (emissive pass; EDI = GfxViewInfo*)
+global VSmoke_Stub_Particles
+VSmoke_Stub_Particles:
+	SMOKE_SAVE
+	push dword [ebp]
+	call CL_Smoke_ParticlesBegin
+	add esp, 4
+	SMOKE_RESTORE
+	jmp dword [oRB_Emissive]
 
 ; jmp at 0x4A1150, the shared effect spawn (EAX = FxEffectDef*, stack: ?, time, origin).
 ; A nonzero callback result suppresses the stock effect and returns NULL to the caller.

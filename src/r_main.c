@@ -1,4 +1,5 @@
 #include "q_shared.h"
+#include "cl_smoke.h"
 #include "qcommon.h"
 #include "r_shared.h"
 #include "xassets/gfxworld.h"
@@ -191,6 +192,7 @@ void __cdecl R_ShutdownD3D()
     DB_ShutdownXAssets();
   }
   DB_ClearXAssetMem();
+  CL_Smoke_DeviceLost();
   sub_60D7D0();
   sub_5F3FD0();
 

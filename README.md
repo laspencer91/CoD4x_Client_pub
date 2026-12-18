@@ -34,6 +34,23 @@ cmake --build build --parallel
 
 After a successful build, the build artifact is located in `build/bin/cod4x_021.dll`.
 
+## Volumetric smoke
+
+The client embeds the renderer, shaders and noise texture in `cod4x_021.dll`. No map bake, mod download or separate smoke DLL is required. The server selects the appearance. Add **one** of these lines to the server config before loading a map.
+
+```cfg
+sets sv_volumetricSmoke "v1"                                  // Original
+sets sv_volumetricSmoke "v1 style=1 edge_softness=0.6"        // Rising Wisps with softer edges
+```
+
+With no selection the client keeps stock smoke. For mods that publish `smoke_type`, `0` forces stock and `1` selects volumetric smoke with the supplied settings or the defaults. The client enables `r_zFeather` while volumetric smoke is active to obtain scene depth. Clients without this feature still show stock smoke.
+
+Use `r_volumetricSmokeQuality half` (default), `quarter` or `full` for local rendering resolution. Run `volumetricsmoke_status` while connected to check the selected style, renderer readiness and active cloud count.
+
+The server can append settings such as `radius=255 height=224 bloom_time=2.5 duration=11.5 fade_time=2` to the v1 line. Times are in seconds. See [policy.hpp](src/v_smoke/policy.hpp) for ranges. The renderer clips against scene depth, but the cloud can extend through walls and does not react to bullets.
+
+When porting to another client, check the stock 1.7 hook sites in [cl_smoke.c](src/cl_smoke.c). If you edit [smoke.hlsl](src/v_smoke/smoke.hlsl), rebuild the embedded shader pack using the commands in [smoke_shaders.cpp](tools/smoke_shaders.cpp).
+
 ## License:
 The following conditions apply: https://support.activision.com/license
 

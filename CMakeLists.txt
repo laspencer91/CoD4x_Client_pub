@@ -15,6 +15,10 @@ add_library(cod4x SHARED
     src/bg_items.c
     src/rb_backend.c
     src/cl_main.c
+    src/cl_smoke.c
+    src/cl_smoke_hooks.asm
+    src/v_smoke/renderer.cpp
+    src/v_smoke/assets.asm
     src/pmove.c
     src/xasset_loader.c
     src/xassets/font.c
@@ -76,6 +80,11 @@ add_library(cod4x SHARED
     src/fsdword.asm
 )
 
+set_source_files_properties(src/v_smoke/assets.asm PROPERTIES
+    COMPILE_OPTIONS "-I${CMAKE_CURRENT_SOURCE_DIR}/src/v_smoke/"
+    OBJECT_DEPENDS "${CMAKE_CURRENT_SOURCE_DIR}/src/v_smoke/noise128.rgba;${CMAKE_CURRENT_SOURCE_DIR}/src/v_smoke/smoke.shaders"
+)
+
 if(OFFICIAL_BUILD)
     add_subdirectory(external/client-auth)
     target_compile_definitions(cod4x PRIVATE OFFICIAL=1)
@@ -114,6 +123,11 @@ target_link_libraries(cod4x PRIVATE
     d3dx9_34
     psapi
     msvcr100
+    # The i686 thread entry point in msvcrt references the MinGW exception handler.
+    stdc++
+    winpthread
+    msvcrt
+    mingw32
 )
 
 set(C_FLAGS -m32 -O3 -std=c11)

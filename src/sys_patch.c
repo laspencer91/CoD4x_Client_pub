@@ -7,6 +7,7 @@
 #include "ui_shared.h"
 #include "sys_patch.h"
 #include "callbacks.h"
+#include "cl_smoke.h"
 
 #include <windows.h>
 #include <stdlib.h>
@@ -1077,6 +1078,7 @@ void Patch_Other(){
   Patch_CGWeaponAssets();
   SV_Patches();
   Gfx_PatchRB_ExecuteRendererCommandsLoop();
+  CL_Smoke_Patch();
 
 
   SetJump(0x5F3DA2 ,DB_LoadXZoneFromGfxConfig);

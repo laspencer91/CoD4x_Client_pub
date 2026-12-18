@@ -3,3 +3,5 @@
 *.o -diff
 *.exe -diff
 *.so -diff
+src/v_smoke/*.rgba binary
+src/v_smoke/*.shaders binary

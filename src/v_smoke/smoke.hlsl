@@ -1,8 +1,9 @@
-// Volumetric smoke by FiR3. The engine supplies scene depth in view space.
+// Volumetric smoke by FiR3
+
 sampler3D noise_volume : register(s0);
-sampler2D scene_depth : register(s1);
-sampler2D half_colour : register(s2);
-sampler2D half_depth : register(s3);
+sampler2D scene_depth : register(s1); // view-space depth from the engine
+sampler2D smoke_colour_buffer : register(s2);
+sampler2D smoke_depth_buffer : register(s3);
 sampler3D density_volume : register(s4);
 sampler3D light_volume : register(s5);
 float4 sun : register(c15); // to light, shadow strength
@@ -19,7 +20,7 @@ float4 shape : register(c8); // billow scale and strength, softness, vertical sp
 float4 detail : register(c9); // fine scale and strength, rise speed, density scale
 float4 look : register(c10); // brightness, ground shading, variation, scale
 float4 depth_uv : register(c11);
-float4 half_info : register(c12);
+float4 smoke_buffer_info : register(c12); // inverse dimensions (xy), dimensions (zw)
 float4 ambient_tint : register(c13);
 float4 animation : register(c14); // billow and wisp speeds, inverse bloom, fringe width
 
@@ -158,7 +159,7 @@ float4 march(float2 uv, bool reduced, out float depth)
     // A world-space jitter step can skip the entire short eye-to-weapon ray.
     // Integrate that interval at stable midpoints instead.
     float dt = weapon ? (end - start) * .25 : max(settings.z, volume_span / 127);
-    float2 pixel = floor(uv / (reduced ? half_info.xy : float2(eye.w, forward.w)));
+    float2 pixel = floor(uv / (reduced ? smoke_buffer_info.xy : float2(eye.w, forward.w)));
     float jitter = frac(52.9829189 * frac(dot(pixel, float2(.06711056, .00583715))));
     // Anchor the sampling phase in world space when the eye moves along a ray.
     float distance = start + dt * (weapon ? .5 : frac(jitter - (start + dot(eye.xyz, ray)) / dt));
@@ -223,8 +224,9 @@ float4 composite(float2 uv : TEXCOORD0) : COLOR0
     float accepted = 0;
     float3 box_min = field_min.xyz;
     float3 box_max = field_min.xyz + field_extent.xyz;
-    float2 p = uv * half_info.zw - .5;
-    float2 f = frac(p), base = (floor(p) + .5) * half_info.xy;
+    float2 texel = smoke_buffer_info.xy;
+    float2 p = uv * smoke_buffer_info.zw - .5;
+    float2 f = frac(p), base = (floor(p) + .5) * texel;
     float2 offsets[4] = {float2(0, 0), float2(1, 0), float2(0, 1), float2(1, 1)};
     float weights[4] = {(1-f.x)*(1-f.y), f.x*(1-f.y), (1-f.x)*f.y, f.x*f.y};
     // Background surfaces beyond the volume cannot obscure any of its samples.
@@ -235,9 +237,9 @@ float4 composite(float2 uv : TEXCOORD0) : COLOR0
     float4 colour = 0;
     [unroll] for (int i = 0; i < 4; ++i)
     {
-        float2 tap = clamp(base + offsets[i] * half_info.xy, half_info.xy * .5, 1 - half_info.xy * .5);
-        float tap_depth = tex2Dlod(half_depth, float4(tap, 0, 0)).r;
-        float4 sample_colour = tex2Dlod(half_colour, float4(tap, 0, 0));
+        float2 tap = clamp(base + offsets[i] * texel, texel * .5, 1 - texel * .5);
+        float tap_depth = tex2Dlod(smoke_depth_buffer, float4(tap, 0, 0)).r;
+        float4 sample_colour = tex2Dlod(smoke_colour_buffer, float4(tap, 0, 0));
         tap_depth = min(tap_depth, far_depth);
         float difference = abs(tap_depth - depth);
         // Reuse fully covered taps for any more distant surface. Keep rejecting
@@ -257,8 +259,8 @@ float4 composite(float2 uv : TEXCOORD0) : COLOR0
 // occludes particles. Never stamp a foreground wall or the viewmodel.
 float4 particle_depth(float2 uv : TEXCOORD0, out float zbuffer : DEPTH) : COLOR0
 {
-    float4 colour = tex2D(half_colour, uv);
-    float z = tex2D(half_depth, uv).r;
+    float4 colour = tex2D(smoke_colour_buffer, uv);
+    float z = tex2D(smoke_depth_buffer, uv).r;
     clip(min(z, min(colour.a - .999, scene_z(uv) - z - .01)));
     zbuffer = saturate(projection.x + projection.y / max(z, .001));
     return 0;

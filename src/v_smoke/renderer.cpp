@@ -1,4 +1,6 @@
-// Volumetric smoke by FiR3. Engine callbacks and server selection live in cl_smoke.c.
+// Volumetric smoke by FiR3
+
+// Engine callbacks and server selection live in cl_smoke.c.
 #define WIN32_LEAN_AND_MEAN
 #define NOMINMAX
 #include "renderer.h"

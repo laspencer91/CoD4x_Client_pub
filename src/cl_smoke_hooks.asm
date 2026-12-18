@@ -34,8 +34,8 @@ extern CL_Smoke_FxSpawn
 extern cl_smoke_sceneDepth
 
 ; call 0x64ACD0 at 0x64AD70 (3D scene drawn; ESI = GfxViewInfo*)
-global VSmoke_Stub_Composite
-VSmoke_Stub_Composite:
+global CL_Smoke_Stub_Composite
+CL_Smoke_Stub_Composite:
 	call dword [oRB_DrawScene]
 	SMOKE_SAVE
 	push dword [ebp + 4]
@@ -45,8 +45,8 @@ VSmoke_Stub_Composite:
 	ret
 
 ; call 0x64AEF0 at 0x64B372 (emissive pass; EDI = GfxViewInfo*)
-global VSmoke_Stub_Particles
-VSmoke_Stub_Particles:
+global CL_Smoke_Stub_Particles
+CL_Smoke_Stub_Particles:
 	SMOKE_SAVE
 	push dword [ebp]
 	call CL_Smoke_ParticlesBegin
@@ -56,8 +56,8 @@ VSmoke_Stub_Particles:
 
 ; jmp at 0x4A1150, the shared effect spawn (EAX = FxEffectDef*, stack: ?, time, origin).
 ; A nonzero callback result suppresses the stock effect and returns NULL to the caller.
-global VSmoke_Stub_FxSpawn
-VSmoke_Stub_FxSpawn:
+global CL_Smoke_Stub_FxSpawn
+CL_Smoke_Stub_FxSpawn:
 	SMOKE_SAVE
 	push dword [ebp + 48]
 	push dword [ebp + 44]
@@ -77,8 +77,8 @@ VSmoke_Stub_FxSpawn:
 	ret
 
 ; jmp at 0x5F9C1E: mov [ebx+0x13A8], dl sets GfxViewInfo.needsFloatZ
-global VSmoke_Stub_SceneDepth
-VSmoke_Stub_SceneDepth:
+global CL_Smoke_Stub_SceneDepth
+CL_Smoke_Stub_SceneDepth:
 	pushfd
 	cmp byte [cl_smoke_sceneDepth], 0
 	je .original

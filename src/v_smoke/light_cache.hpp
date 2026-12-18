@@ -40,8 +40,8 @@ namespace vsmoke
     inline DensityMip bake_light_cache(const DensityMip& density, const int (&dims)[3],
         const float (&extent)[3], const float (&sun)[3], float extinction)
     {
-        // The input is already blurred over several field cells; a two-metre
-        // cache preserves that soft lighting without rebuilding 1 m probes.
+        // The density is already blurred, so a quarter-resolution cache
+        // preserves soft shadows with fewer light samples.
         DensityMip result{std::max(1, dims[0] / 4), std::max(1, dims[1] / 4), std::max(1, dims[2] / 4), {}};
         result.pixels.resize(size_t(result.w) * result.h * result.d);
         for (int z = 0; z < result.d; ++z) for (int y = 0; y < result.h; ++y) for (int x = 0; x < result.w; ++x)

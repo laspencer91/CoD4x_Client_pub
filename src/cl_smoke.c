@@ -33,18 +33,18 @@ typedef struct
 	struct GfxViewParms viewParms;  /* pad[0] = zNear, pad[1] = zFar */
 	struct GfxSceneDef sceneDef;
 	GfxViewport sceneViewport;
-} vsmokeViewInfo_t;
+} smokeViewInfo_t;
 
 _Static_assert(sizeof(struct GfxViewParms) == 0x140, "GfxViewParms layout");
-_Static_assert(offsetof(vsmokeViewInfo_t, sceneDef) == 0x140, "GfxViewInfo.sceneDef");
-_Static_assert(offsetof(vsmokeViewInfo_t, sceneViewport) == 0x154, "GfxViewInfo.sceneViewport");
+_Static_assert(offsetof(smokeViewInfo_t, sceneDef) == 0x140, "GfxViewInfo.sceneDef");
+_Static_assert(offsetof(smokeViewInfo_t, sceneViewport) == 0x154, "GfxViewInfo.sceneViewport");
 _Static_assert(sizeof(GfxRenderTarget_t) == 20, "GfxRenderTarget layout");
 
 byte cl_smoke_sceneDepth;
-void VSmoke_Stub_Composite(void);
-void VSmoke_Stub_Particles(void);
-void VSmoke_Stub_FxSpawn(void);
-void VSmoke_Stub_SceneDepth(void);
+void CL_Smoke_Stub_Composite(void);
+void CL_Smoke_Stub_Particles(void);
+void CL_Smoke_Stub_FxSpawn(void);
+void CL_Smoke_Stub_SceneDepth(void);
 void sub_5F3FD0(void);
 
 static struct {
@@ -123,16 +123,16 @@ void CL_Smoke_Patch(void)
 	{
 		return;
 	}
-	SetCall(ADDR_RB_DRAW_SCENE_CALL, VSmoke_Stub_Composite);
-	SetCall(ADDR_RB_EMISSIVE_CALL, VSmoke_Stub_Particles);
-	SetJump(ADDR_FX_SPAWN, VSmoke_Stub_FxSpawn);
-	SetJump(ADDR_FLOATZ_REQUEST, VSmoke_Stub_SceneDepth);
+	SetCall(ADDR_RB_DRAW_SCENE_CALL, CL_Smoke_Stub_Composite);
+	SetCall(ADDR_RB_EMISSIVE_CALL, CL_Smoke_Stub_Particles);
+	SetJump(ADDR_FX_SPAWN, CL_Smoke_Stub_FxSpawn);
+	SetJump(ADDR_FLOATZ_REQUEST, CL_Smoke_Stub_SceneDepth);
 	*(byte*)(ADDR_FLOATZ_REQUEST + 5) = NOP;
 	SetCall(ADDR_RESET_RELEASE_CALL, CL_Smoke_ReleaseForReset);
 	smoke.hooked = qtrue;
 }
 
-static int VSmoke_InfoValue(const char *info, const char *key, char *value, size_t valueSize)
+static int CL_Smoke_InfoValue(const char *info, const char *key, char *value, size_t valueSize)
 {
 	const char *cursor = info;
 	size_t keyLength;
@@ -184,11 +184,11 @@ static int VSmoke_InfoValue(const char *info, const char *key, char *value, size
 }
 
 /* systeminfo first; serverinfo only when the key is absent there. */
-static int VSmoke_ServerValue(const char *systeminfo, const char *serverinfo,
+static int CL_Smoke_ServerValue(const char *systeminfo, const char *serverinfo,
 	const char *key, char *value, size_t size)
 {
-	int result = VSmoke_InfoValue(systeminfo ? systeminfo : "", key, value, size);
-	if ( result == 0 ) result = VSmoke_InfoValue(serverinfo ? serverinfo : "", key, value, size);
+	int result = CL_Smoke_InfoValue(systeminfo ? systeminfo : "", key, value, size);
+	if ( result == 0 ) result = CL_Smoke_InfoValue(serverinfo ? serverinfo : "", key, value, size);
 	return result;
 }
 
@@ -241,11 +241,11 @@ void CL_Smoke_Frame(void)
 		const char *system = CL_GetConfigString(CS_SYSTEMINFO);
 		const char *server = CL_GetConfigString(CS_SERVERINFO);
 		char type[8];
-		int found = VSmoke_ServerValue(system, server, "smoke_type", type, sizeof(type));
+		int found = CL_Smoke_ServerValue(system, server, "smoke_type", type, sizeof(type));
 		map = cgs.mapname;
 		if ( found == 0 || (found == 1 && !strcmp(type, "1")) )
 		{
-			int value = VSmoke_ServerValue(system, server, "sv_volumetricSmoke", policy, sizeof(policy));
+			int value = CL_Smoke_ServerValue(system, server, "sv_volumetricSmoke", policy, sizeof(policy));
 			if ( value < 0 ) policy[0] = '\0';
 			else if ( found && !policy[0] ) strcpy(policy, "v1");
 		}
@@ -265,7 +265,7 @@ void CL_Smoke_DeviceLost(void)
 	if ( smoke.hooked ) Smoke_DeviceLost();
 }
 
-static void CL_Smoke_Render(const vsmokeViewInfo_t *info, qboolean particles)
+static void CL_Smoke_Render(const smokeViewInfo_t *info, qboolean particles)
 {
 	if ( !cl_smoke_sceneDepth || !info || !r_dx.device ) return;
 	const struct GfxViewParms *parms = &info->viewParms;
@@ -298,15 +298,15 @@ static void CL_Smoke_Render(const vsmokeViewInfo_t *info, qboolean particles)
 
 // Draw before the emissive pass so foreground particles blend over smoke.
 // Views that skip emissive rendering still composite at the end of the scene.
-static const vsmokeViewInfo_t *smokeDrawnView;
+static const smokeViewInfo_t *smokeDrawnView;
 
-void CL_Smoke_ParticlesBegin(const vsmokeViewInfo_t *info)
+void CL_Smoke_ParticlesBegin(const smokeViewInfo_t *info)
 {
 	CL_Smoke_Render(info, qtrue);
 	smokeDrawnView = info;
 }
 
-void CL_Smoke_Composite(const vsmokeViewInfo_t *info)
+void CL_Smoke_Composite(const smokeViewInfo_t *info)
 {
 	if ( info != smokeDrawnView ) CL_Smoke_Render(info, qfalse);
 	smokeDrawnView = NULL;
